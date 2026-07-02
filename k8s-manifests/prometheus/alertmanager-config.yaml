@@ -1,0 +1,34 @@
+# CAIRE AlertManager Configuration
+#
+# Routes all alerts labeled caire_managed="true" to the CAIRE RCA
+# engine's webhook endpoint instead of (or in addition to) paging a
+# human. This is what eliminates the "page on-call engineer" step for
+# the 93% of crashes CAIRE can auto-heal.
+#
+# Merge this into your existing alertmanager.yml, or supply it via the
+# kube-prometheus-stack Helm chart's `alertmanager.config` value.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: "default-null"
+  group_by: ["namespace", "pod"]
+  group_wait: 5s          # keep this short -- detection SLA is 5s end to end
+  group_interval: 10s
+  repeat_interval: 15m
+  routes:
+    - matchers:
+        - caire_managed = "true"
+      receiver: "caire-webhook"
+      group_wait: 0s
+      continue: true   # also fall through to default-null / any other receivers
+
+receivers:
+  - name: "default-null"
+
+  - name: "caire-webhook"
+    webhook_configs:
+      - url: "http://caire-rca-engine.caire.svc.cluster.local:8080/webhook/alertmanager"
+        send_resolved: false
+        max_alerts: 10

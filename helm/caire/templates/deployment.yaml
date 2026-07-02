@@ -1,0 +1,55 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: caire-rca-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: caire-rca-engine
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: caire-rca-engine
+  template:
+    metadata:
+      labels:
+        app: caire-rca-engine
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      containers:
+        - name: caire-rca-engine
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 8080
+          env:
+            - name: LOG_LEVEL
+              value: "{{ .Values.env.logLevel }}"
+            - name: CAIRE_TARGET_CONTAINER
+              value: "{{ .Values.env.targetContainer }}"
+            - name: PROMETHEUS_URL
+              value: "{{ .Values.env.prometheusUrl }}"
+            - name: GITHUB_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: GITHUB_TOKEN
+                  optional: true
+            - name: GITHUB_REPO
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: GITHUB_REPO
+                  optional: true
+            - name: SLACK_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName }}
+                  key: SLACK_WEBHOOK_URL
+                  optional: true
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          livenessProbe:
+            {{- toYaml .Values.livenessProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml .Values.readinessProbe | nindent 12 }}

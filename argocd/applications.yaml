@@ -1,0 +1,72 @@
+# ArgoCD Application for the demo-app deployment.
+#
+# CAIRE's rollback action (app/k8s_client.py: rollback_deployment)
+# patches the Deployment object directly via the K8s API for
+# immediate remediation. ArgoCD then reconciles: since Git remains the
+# source of truth, ArgoCD will detect the live Deployment has drifted
+# from the last-known-good Git commit and can either:
+#   (a) self-heal back to Git (if selfHeal: true) — in which case the
+#       *real* fix is committing the corrected manifest to Git, or
+#   (b) be left out-of-sync intentionally so a human can review CAIRE's
+#       emergency patch before deciding whether to update Git to match.
+#
+# This repo ships with selfHeal: false so CAIRE's emergency patches are
+# not silently reverted by ArgoCD mid-incident. Flip to true only if
+# your team's process is "Git is always right, CAIRE buys time."
+
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: caire-demo-app
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/your-org/caire-gitops.git
+    targetRevision: main
+    path: k8s-manifests/demo-app
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: false   # see note above — keep false during initial rollout
+    syncOptions:
+      - CreateNamespace=true
+    retry:
+      limit: 3
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 1m
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: caire-rca-engine
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/your-org/caire-gitops.git
+    targetRevision: main
+    path: helm/caire
+    helm:
+      valueFiles:
+        - values.yaml
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: caire
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true   # the RCA engine itself should always match Git
+    syncOptions:
+      - CreateNamespace=true

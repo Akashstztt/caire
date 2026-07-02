@@ -1,0 +1,37 @@
+version: "3.8"
+
+# Local development helper: runs the CAIRE RCA engine against whatever
+# cluster your local kubeconfig points to (e.g. kind, minikube, or a
+# real dev cluster). Mount your kubeconfig read-only so the in-pod
+# `KubernetesClient` falls back to the local-config path.
+#
+# IMPORTANT: the shared .env file lives at the REPO ROOT (one folder up
+# from here), not in rca-engine/. Docker Compose does NOT auto-load a
+# ../.env file, so you must point it there explicitly with --env-file:
+#
+#   cd rca-engine
+#   docker compose --env-file ../.env up --build
+#
+# (Running plain `docker compose up` from this folder will start the
+# container fine, but GITHUB_TOKEN/GITHUB_REPO/SLACK_WEBHOOK_URL will
+# be empty and GitHub/Slack integration will be silently skipped.)
+
+services:
+  caire-rca-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - LOG_LEVEL=DEBUG
+      - CAIRE_TARGET_CONTAINER=app
+      - PROMETHEUS_URL=http://host.docker.internal:9090
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - GITHUB_REPO=${GITHUB_REPO:-}
+      - SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL:-}
+      - KUBECONFIG=/kubeconfig/config
+    volumes:
+      - ${HOME}/.kube:/kubeconfig:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

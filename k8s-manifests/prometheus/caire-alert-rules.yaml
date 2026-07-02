@@ -1,0 +1,109 @@
+# CAIRE Prometheus Alerting Rules
+#
+# Detects pod crashes (OOMKilled, CrashLoopBackOff, Evicted,
+# ImagePullBackOff, LivenessProbe failures) within one scrape interval.
+#
+# IMPORTANT: scrape_interval in prometheus.yml (or the Helm values below)
+# must be set to 5s on the kubelet/cadvisor job for the "Detect within
+# 5 seconds" SLA from the design doc to actually hold. With the default
+# 30s/60s scrape interval, detection latency will match that interval
+# instead. This file only defines the *rules*; the 5s scrape cadence is
+# configured in helm/caire/values.yaml -> prometheus.scrapeInterval.
+#
+# Apply with:
+#   kubectl apply -f caire-alert-rules.yaml
+# or load via the Prometheus Helm chart's `additionalPrometheusRulesMap`.
+
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: caire-pod-crash-rules
+  namespace: monitoring
+  labels:
+    release: prometheus
+    app.kubernetes.io/part-of: caire
+spec:
+  groups:
+    - name: caire.pod-crashes
+      rules:
+        - alert: CairePodOOMKilled
+          expr: |
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 0s
+          labels:
+            severity: critical
+            caire_managed: "true"
+          annotations:
+            summary: "Pod {{ $labels.pod }} was OOMKilled"
+            description: >-
+              Container {{ $labels.container }} in pod {{ $labels.pod }}
+              (namespace {{ $labels.namespace }}) was killed due to
+              exceeding its memory limit.
+
+        - alert: CairePodCrashLoopBackOff
+          expr: |
+            kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff"} == 1
+          for: 0s
+          labels:
+            severity: critical
+            caire_managed: "true"
+          annotations:
+            summary: "Pod {{ $labels.pod }} is in CrashLoopBackOff"
+            description: >-
+              Container {{ $labels.container }} in pod {{ $labels.pod }}
+              (namespace {{ $labels.namespace }}) is repeatedly crashing.
+
+        - alert: CairePodEvicted
+          expr: |
+            kube_pod_status_reason{reason="Evicted"} == 1
+          for: 0s
+          labels:
+            severity: warning
+            caire_managed: "true"
+          annotations:
+            summary: "Pod {{ $labels.pod }} was evicted"
+            description: >-
+              Pod {{ $labels.pod }} (namespace {{ $labels.namespace }})
+              was evicted, likely due to node resource pressure.
+
+        - alert: CairePodImagePullBackOff
+          expr: |
+            kube_pod_container_status_waiting_reason{reason=~"ImagePullBackOff|ErrImagePull"} == 1
+          for: 0s
+          labels:
+            severity: warning
+            caire_managed: "true"
+          annotations:
+            summary: "Pod {{ $labels.pod }} cannot pull its image"
+            description: >-
+              Container {{ $labels.container }} in pod {{ $labels.pod }}
+              (namespace {{ $labels.namespace }}) is stuck pulling its image.
+
+        - alert: CairePodLivenessProbeFailing
+          expr: |
+            increase(prober_probe_total{probe_type="Liveness", result="failed"}[1m]) > 0
+          for: 0s
+          labels:
+            severity: warning
+            caire_managed: "true"
+          annotations:
+            summary: "Liveness probe failing for pod {{ $labels.pod }}"
+            description: >-
+              The liveness probe for pod {{ $labels.pod }} (namespace
+              {{ $labels.namespace }}) has failed at least once in the
+              last minute.
+
+        - alert: CairePodRestartingFrequently
+          expr: |
+            increase(kube_pod_container_status_restarts_total[5m]) >= 2
+          for: 0s
+          labels:
+            severity: warning
+            caire_managed: "true"
+          annotations:
+            summary: "Pod {{ $labels.pod }} restarting frequently"
+            description: >-
+              Container {{ $labels.container }} in pod {{ $labels.pod }}
+              (namespace {{ $labels.namespace }}) has restarted 2+ times
+              in the last 5 minutes — fallback signal for crash types not
+              caught by the more specific rules above.

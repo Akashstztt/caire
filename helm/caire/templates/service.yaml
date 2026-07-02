@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: caire-rca-engine
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: caire-rca-engine
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: caire-rca-engine
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: 8080
+      protocol: TCP

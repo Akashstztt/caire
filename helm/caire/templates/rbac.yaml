@@ -1,0 +1,65 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name }}
+  namespace: {{ .Values.namespace }}
+{{- end }}
+---
+# Cluster-scoped read access: pods, events, nodes (needed to read state
+# of crashed pods anywhere CAIRE is asked to watch, and node pressure
+# conditions for Evicted classification).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: caire-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "nodes"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: caire-reader-binding
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccount.name }}
+    namespace: {{ .Values.namespace }}
+roleRef:
+  kind: ClusterRole
+  name: caire-reader
+  apiGroup: rbac.authorization.k8s.io
+---
+# Namespace-scoped write access for remediation: patch/rollback
+# deployments, delete pods, manage replicasets. Bound per-namespace
+# that CAIRE is allowed to remediate in -- by default just the
+# namespace where the demo app lives. Add more RoleBindings (same
+# Role, different namespace) for each additional namespace you want
+# CAIRE to manage.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: caire-remediator
+  namespace: default
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: caire-remediator-binding
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccount.name }}
+    namespace: {{ .Values.namespace }}
+roleRef:
+  kind: Role
+  name: caire-remediator
+  apiGroup: rbac.authorization.k8s.io
